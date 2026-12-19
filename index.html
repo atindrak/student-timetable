@@ -1,11 +1,95 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Timetable</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Semester Planner</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <h1>TimeTable Coming Soon</h1>
+    <div class="wrap">
+      <header class="top">
+        <div class="brand">
+          <small>Student timetable · v1</small>
+          <h1 id="monthLabel">Month</h1>
+        </div>
+        <div class="nav">
+          <button class="btn icon" id="prevBtn" aria-label="Previous month">‹</button>
+          <button class="btn" id="todayBtn">Today</button>
+          <button class="btn icon" id="nextBtn" aria-label="Next month">›</button>
+          <button class="btn primary" id="addBtn">+ Add event</button>
+        </div>
+      </header>
+  
+      <div class="layout">
+        <section class="cal" aria-label="Month calendar">
+          <div class="dow" id="dow"></div>
+          <div class="days" id="days"></div>
+        </section>
+    
+        <aside>
+          <div class="panel">
+            <div class="panel-head">
+              <h2 id="dayLabel">Day</h2>
+              <button class="btn" id="addDayBtn">+ Add</button>
+            </div>
+            <ul class="list" id="dayList"></ul>
+          </div>
+          <div class="panel">
+            <h3>Next 7 days</h3>
+            <ul class="list" id="upList"></ul>
+          </div>
+          <div class="panel">
+            <div class="legend" id="legend"></div>
+            <button class="btn ghost" id="clearExamples" hidden>Remove example events</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+    
+    <div class="overlay" id="overlay" hidden>
+      <form class="modal" id="form" novalidate>
+        <h2 id="formTitle">Add event</h2>
+        <div class="field">
+          <label for="fTitle">Title</label>
+          <input id="fTitle" maxlength="80" placeholder="e.g. DBMS lecture">
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="fDate">Date</label>
+            <input id="fDate" type="date">
+          </div>
+          <div class="field">
+            <label for="fCat">Type</label>
+            <select id="fCat"></select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="fStart">Start time</label>
+            <input id="fStart" type="time">
+          </div>
+          <div class="field">
+            <label for="fEnd">End time</label>
+            <input id="fEnd" type="time">
+          </div>
+        </div>
+        <div class="field">
+          <label for="fNote">Room or note (optional)</label>
+          <input id="fNote" maxlength="80" placeholder="e.g. LT-3">
+        </div>
+        <p class="error" id="fError" role="alert"></p>
+        <div class="actions">
+          <button type="button" class="btn danger" id="deleteBtn" hidden>Delete</button>
+          <div class="right">
+            <button type="button" class="btn" id="cancelBtn">Cancel</button>
+            <button type="submit" class="btn primary" id="saveBtn">Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  <script src="api.js" defer></script>
+  <script src="script.js" defer></script>
 </body>
 </html>
