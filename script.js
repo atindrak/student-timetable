@@ -1,4 +1,3 @@
-const STORAGE_KEY = "studentTimetable.events.v1";
 const CATEGORIES = {
   class: "Class", exam: "Exam", assignment: "Assignment", study: "Study session", other: "Club / other"
 };
@@ -25,14 +24,16 @@ function fmtTime(t) {
 }
  
 // ===== 3. Storage (wrapped in try/catch: storage can be blocked) =====
-function loadEvents() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch { return null; }
-}
-function saveEvents() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(events)); } catch { /* still works in memory */ }
+async function loadFromServer(){
+    showStatus("Loading...");
+    try{
+        const data = await apiGet();
+        events = data.events;
+        showStatus("");
+    }catch(err){
+        showStatus(err.message,true);
+    }
+    render();
 }
  
 // ===== 4. App state =====
@@ -40,21 +41,9 @@ const today = new Date();
 let viewMonth = new Date(today.getFullYear(), today.getMonth(), 1);
 let selectedKey = toKey(today);
 let editingId = null;
-let events = loadEvents();
- 
+let events = []; 
 // First visit: add a few clearly-marked example events so the calendar isn't empty.
-if (events === null) {
-  const k = n => toKey(addDays(today, n));
-  events = [
-    { title: "Data Structures lecture", date: k(0), start: "09:00", end: "10:00", category: "class", note: "LT-2" },
-    { title: "DBMS lab", date: k(0), start: "11:00", end: "13:00", category: "class", note: "Lab 4" },
-    { title: "Group study: OS", date: k(0), start: "12:30", end: "14:00", category: "study", note: "Library" },
-    { title: "Maths quiz", date: k(2), start: "10:00", end: "10:45", category: "exam", note: "Unit 3" },
-    { title: "Java assignment due", date: k(3), start: "23:00", end: "23:59", category: "assignment", note: "" },
-    { title: "Coding club meetup", date: k(5), start: "17:00", end: "18:30", category: "other", note: "" }
-  ].map((e, i) => ({ ...e, id: "ex" + i, example: true }));
-  saveEvents();
-}
+
  
 // ===== 5. Event logic =====
 function eventsOn(key) {
@@ -73,7 +62,6 @@ function render() {
   renderMonth();
   renderDay();
   renderUpcoming();
-  $("clearExamples").hidden = !events.some(e => e.example);
 }
  
 function renderMonth() {
@@ -108,12 +96,11 @@ function renderMonth() {
  
 function itemHtml(e, showDate) {
   const clash = clashes(e) ? `<span class="conflict">Overlaps another event</span>` : "";
-  const ex = e.example ? `<span class="tag ex">Example</span>` : "";
   return `<li class="item cat-${e.category}">
     <div class="time">${fmtTime(e.start)}<br>${fmtTime(e.end)}</div>
     <div>
       <div class="title">${escapeHtml(e.title)}</div>
-      <div class="meta"><span class="tag">${CATEGORIES[e.category]}</span>${e.note ? escapeHtml(e.note) : ""}${ex}${clash}</div>
+      <div class="meta"><span class="tag">${CATEGORIES[e.category]}</span>${e.note ? escapeHtml(e.note) : ""}${clash}</div>
     </div>
     <button class="btn ghost" data-edit="${e.id}" aria-label="Edit ${escapeHtml(e.title)}">Edit</button>
   </li>`;
@@ -171,7 +158,7 @@ function openForm(ev) {
 }
 function closeForm() { $("overlay").hidden = true; }
  
-$("form").addEventListener("submit", e => {
+$("form").addEventListener("submit", async e => {
   e.preventDefault();
   const data = {
     title: $("fTitle").value.trim(),
@@ -181,33 +168,54 @@ $("form").addEventListener("submit", e => {
     category: $("fCat").value,
     note: $("fNote").value.trim()
   };
-  // Validation
+  // Quick checks before bothering the server
   if (!data.title) return showError("Give the event a title.");
   if (!data.date) return showError("Pick a date.");
   if (!data.start || !data.end) return showError("Set both a start and an end time.");
   if (toMinutes(data.end) <= toMinutes(data.start)) return showError("End time must be after the start time.");
- 
-  if (editingId) {
-    const old = events.find(x => x.id === editingId);
-    Object.assign(old, data, { example: false });
-  } else {
-    events.push({ ...data, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) });
+
+  setBusy(true);
+  try {
+    const reply = editingId
+      ? await apiPost("edit", { id: editingId, changes: data })
+      : await apiPost("add", { event: data });
+    events = reply.events;
+    selectedKey = data.date;
+    const d = fromKey(data.date);
+    viewMonth = new Date(d.getFullYear(), d.getMonth(), 1);
+    closeForm();
+    render();
+  } catch (err) {
+    showError(err.message);     // form stays open, nothing typed is lost
+  } finally {
+    setBusy(false);
   }
-  saveEvents();
-  selectedKey = data.date;
-  const d = fromKey(data.date);
-  viewMonth = new Date(d.getFullYear(), d.getMonth(), 1);
-  closeForm();
-  render();
 });
+
+// Disables Save and Delete while a request is on its way
+function setBusy(busy) {
+  $("saveBtn").disabled = busy;
+  $("deleteBtn").disabled = busy;
+  $("saveBtn").textContent = busy ? "Saving…" : "Save";
+}
+
 function showError(msg) { $("fError").textContent = msg; }
  
 // Delete needs a second click to confirm (browser confirm() dialogs are blocked here).
-$("deleteBtn").addEventListener("click", () => {
+$("deleteBtn").addEventListener("click", async () => {
   const btn = $("deleteBtn");
   if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.textContent = "Click again to delete"; return; }
-  events = events.filter(x => x.id !== editingId);
-  saveEvents(); closeForm(); render();
+  setBusy(true);
+  try {
+    const reply = await apiPost("delete", { id: editingId });
+    events = reply.events;
+    closeForm();
+    render();
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    setBusy(false);
+  }
 });
 $("cancelBtn").addEventListener("click", closeForm);
 $("overlay").addEventListener("click", e => { if (e.target === $("overlay")) closeForm(); });
@@ -231,8 +239,136 @@ $("nextBtn").onclick = () => { viewMonth = new Date(viewMonth.getFullYear(), vie
 $("todayBtn").onclick = () => { viewMonth = new Date(today.getFullYear(), today.getMonth(), 1); selectedKey = toKey(today); render(); };
 $("addBtn").onclick = () => openForm(null);
 $("addDayBtn").onclick = () => openForm(null);
-$("clearExamples").onclick = () => { events = events.filter(e => !e.example); saveEvents(); render(); };
  
+// ===== Settings (script URL + key) =====
+const SETTINGS_KEY = "timetable.settings";
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function saveSettings(s) {
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); return true; }
+  catch { return false; }
+}
+
+let settings = loadSettings();
+
+function readSettingsForm() {
+  return { url: $("sUrl").value.trim(), key: $("sKey").value.trim() };
+}
+
+// Returns an error message, or "" if the values look fine
+function checkSettings(s) {
+  if (!s.url || !s.key) return "Fill in both the script URL and the key.";
+  if (!s.url.startsWith("https://script.google.com/") || !s.url.endsWith("/exec")) {
+    return "The URL should start with https://script.google.com/ and end with /exec.";
+  }
+  return "";
+}
+
+function setSettingsMsg(text, isError) {
+  const el = $("sMsg");
+  el.textContent = text;
+  el.style.color = isError ? "var(--danger)" : "var(--c-study)";
+}
+
+function openSettings() {
+  $("sUrl").value = settings ? settings.url : "";
+  $("sKey").value = settings ? settings.key : "";
+  setSettingsMsg("", false);
+  $("settingsOverlay").hidden = false;
+  $("sUrl").focus();
+}
+function closeSettings() { $("settingsOverlay").hidden = true; }
+
+async function testConnection() {
+  const s = readSettingsForm();
+  const problem = checkSettings(s);
+  if (problem) return setSettingsMsg(problem, true);
+
+  setSettingsMsg("Testing…", false);
+  try {
+    const response = await fetch(s.url + "?key=" + encodeURIComponent(s.key));
+    const data = await response.json();
+    if (data.ok) {
+      setSettingsMsg("Connected ✓ " + data.events.length + " event(s) found.", false);
+    } else {
+      setSettingsMsg("Script answered: " + data.error, true);
+    }
+  } catch (err) {
+    setSettingsMsg("Couldn't reach the script. Check the URL and that it's deployed for 'Anyone'.", true);
+  }
+}
+
+$("settingsForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const s = readSettingsForm();
+  const problem = checkSettings(s);
+  if (problem) return setSettingsMsg(problem, true);
+  settings = s;
+  if (!saveSettings(s)) return setSettingsMsg("Couldn't save in this browser (storage blocked).", true);
+  closeSettings();
+  loadFromServer();
+});
+
+$("settingsBtn").onclick = openSettings;
+$("sTestBtn").onclick = testConnection;
+$("sCancelBtn").onclick = closeSettings;
+$("settingsOverlay").addEventListener("click", e => { if (e.target === $("settingsOverlay")) closeSettings(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("settingsOverlay").hidden) closeSettings(); });
+
+// ===== Load from the script =====
+// state: "loading" | "loaded" | "error"
+function showStatus(state, text) {
+  const box = $("status");
+  const btn = $("statusBtn");
+
+  $("statusText").textContent = text;
+  box.classList.toggle("loading", state === "loading");
+  box.classList.toggle("bad", state === "error");
+  box.hidden = false;
+
+  if (state === "loaded") {
+    btn.textContent = "Refresh";
+    btn.onclick = loadFromServer;
+    btn.hidden = false;
+  } else if (state === "error") {
+    btn.textContent = "Open settings";
+    btn.onclick = openSettings;
+    btn.hidden = false;
+  } else {
+    btn.hidden = true;            // no button while loading
+  }
+}
+
+// "4:12 pm"
+function nowText() {
+  return new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }).toLowerCase();
+}
+
+async function loadFromServer() {
+  showStatus("loading", "Loading your timetable…");
+  try {
+    const data = await apiGet();
+    events = data.events;
+    showStatus("loaded", "Synced at " + nowText());
+  } catch (err) {
+    showStatus("error", err.message);
+  }
+  render();
+}
+
+
 // ===== 9. Start =====
 renderLegend();
 render();
+if (settings === null) {
+    openSettings();
+}
+else{
+    loadFromServer();
+}

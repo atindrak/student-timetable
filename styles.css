@@ -60,6 +60,13 @@ h1 { font-family: var(--font-display); font-size: clamp(26px, 4vw, 34px); margin
   border: 1px solid var(--line); background: var(--surface); border-radius: 8px;
   padding: 7px 12px; font-weight: 500;
 }
+
+.status { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+          margin: 0; padding: 8px 12px; border-radius: 8px; font-size: 14px; background: var(--accent-soft); }
+.status.loading #statusText { font-style: italic; color: var(--muted); }
+.status.bad { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.status.bad #statusText { color: var(--danger); font-weight: 500; }
+
 .btn:hover { border-color: var(--accent); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); }
 .btn.icon { width: 38px; padding: 7px 0; text-align: center; }

@@ -19,10 +19,14 @@
           <button class="btn" id="todayBtn">Today</button>
           <button class="btn icon" id="nextBtn" aria-label="Next month">›</button>
           <button class="btn primary" id="addBtn">+ Add event</button>
+          <button class="btn icon" id="settingsBtn" aria-label="Settings">⚙️</button>
         </div>
       </header>
-  
-      <div class="layout">
+    <div class="status" id="status" role="status" hidden>
+      <span id="statusText"></span>
+      <button type="button" class="btn" id="statusBtn" hidden></button>
+    </div>
+    <div class="layout">
         <section class="cal" aria-label="Month calendar">
           <div class="dow" id="dow"></div>
           <div class="days" id="days"></div>
@@ -42,7 +46,6 @@
           </div>
           <div class="panel">
             <div class="legend" id="legend"></div>
-            <button class="btn ghost" id="clearExamples" hidden>Remove example events</button>
           </div>
         </aside>
       </div>
@@ -89,6 +92,30 @@
         </div>
       </form>
     </div>
+
+    <div class="overlay" id="settingsOverlay" hidden>
+        <form class="modal" id="settingsForm" novalidate>
+          <h2>Settings</h2>
+          <div class="field">
+            <label for="sUrl">Script URL</label>
+            <input id="sUrl" placeholder="https://script.google.com/macros/s/.../exec">
+          </div>
+          <div class="field">
+            <label for="sKey">Key</label>
+            <input id="sKey" type="password" autocomplete="off">
+          </div>
+          <p class="error" id="sMsg" role="alert"></p>
+          <div class="actions">
+            <button type="button" class="btn" id="sTestBtn">Test connection</button>
+            <div class="right">
+              <button type="button" class="btn" id="sCancelBtn">Cancel</button>
+              <button type="submit" class="btn primary">Save</button>
+            </div>
+          </div>
+        </form>
+    </div>
+
+
   <script src="api.js" defer></script>
   <script src="script.js" defer></script>
 </body>
