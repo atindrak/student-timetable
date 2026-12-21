@@ -22,19 +22,7 @@ function fmtTime(t) {
   const ap = h >= 12 ? "pm" : "am";
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${ap}`;
 }
- 
-// ===== 3. Storage (wrapped in try/catch: storage can be blocked) =====
-async function loadFromServer(){
-    showStatus("Loading...");
-    try{
-        const data = await apiGet();
-        events = data.events;
-        showStatus("");
-    }catch(err){
-        showStatus(err.message,true);
-    }
-    render();
-}
+
  
 // ===== 4. App state =====
 const today = new Date();
@@ -42,7 +30,7 @@ let viewMonth = new Date(today.getFullYear(), today.getMonth(), 1);
 let selectedKey = toKey(today);
 let editingId = null;
 let events = []; 
-// First visit: add a few clearly-marked example events so the calendar isn't empty.
+let emailLog = [];
 
  
 // ===== 5. Event logic =====
@@ -57,11 +45,12 @@ function clashes(e) {
  
 // ===== 6. Rendering =====
 const $ = id => document.getElementById(id);
- 
+
 function render() {
   renderMonth();
   renderDay();
   renderUpcoming();
+  renderNotice();
 }
  
 function renderMonth() {
@@ -95,7 +84,8 @@ function renderMonth() {
 }
  
 function itemHtml(e, showDate) {
-  const clash = clashes(e) ? `<span class="conflict">Overlaps another event</span>` : "";
+  const clash = clashes(e) ? `<span class="conflict">Overlaps another event</span>`:"";
+  const fromEmail = e.source === "email" ? `<span class="tag ex">From email</span>`:"";
   return `<li class="item cat-${e.category}">
     <div class="time">${fmtTime(e.start)}<br>${fmtTime(e.end)}</div>
     <div>
@@ -128,6 +118,139 @@ function renderUpcoming() {
   $("upList").innerHTML = html || `<li class="empty">No events in the next week.</li>`;
 }
  
+// ===== New-events banner =====
+function renderNotice() {
+  const fresh = events.filter(e => e.source === "email" && !e.seen);
+  const unreadable = emailLog.filter(l => l.result === "no date found" && !l.dismissed);
+
+  document.title = fresh.length > 0
+    ? `(${fresh.length}) Semester Planner`
+    : "Semester Planner";
+
+  //if there is no fresh or not read any then hide the notice
+  if (fresh.length === 0 && unreadable.length === 0) {
+    $("notice").hidden = true;
+    return;
+  }
+
+  const dismissAll = fresh.length > 0
+    ? `<button type="button" class="btn ghost" data-dismiss-notice="1">Dismiss</button>`
+    : "";
+  let html = `<div class="notice-head">
+      <h2>${headline(fresh.length, unreadable.length)}</h2>
+      ${dismissAll}
+    </div>`;
+
+    // new events to handle
+  if (fresh.length > 0) {
+    html += `<ul class="notice-list">` + fresh.map(e => {
+      const day = fromKey(e.date).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+      return `<li class="notice-row cat-${escapeHtml(e.category)}">
+          <div class="notice-info">
+            <span class="title">🔔 ${escapeHtml(e.title)}</span> ·
+            <span class="when">${day} · ${fmtTime(e.start)}</span>
+          </div>
+          <div class="notice-actions">
+            <button type="button" class="btn" data-view="${escapeHtml(e.id)}">View</button>
+            <button type="button" class="btn" data-undo="${escapeHtml(e.id)}">Undo</button>
+          </div>
+        </li>`;
+    }).join("") + `</ul>`;
+  }
+
+  // all the not readable stuff
+  if (unreadable.length > 0) {
+    html += `<ul class="notice-list">` + unreadable.map(l =>
+      `<li class="notice-row cat-other">
+          <div class="notice-info">⚠️ Couldn't read a date from: <span class="title">${escapeHtml(l.subject)}</span></div>
+          <div class="notice-actions">
+            <button type="button" class="btn" data-add-log="${escapeHtml(l.emailId)}">Add manually</button>
+            <button type="button" class="btn" data-dismiss-log="${escapeHtml(l.emailId)}">Dismiss</button>
+          </div>
+        </li>`
+    ).join("") + `</ul>`;
+  }
+
+  $("notice").innerHTML = html;
+  $("notice").hidden = false;
+}
+
+// 2 new events from email / 1 email to check by the user
+function headline(newCount, notReadCount) {
+  const parts = [];
+  if (newCount > 0) parts.push(`${newCount} new event${newCount > 1 ? "s" : ""} from email`);
+  if (notReadCount > 0) parts.push(`${notReadCount} email${notReadCount > 1 ? "s" : ""} to check`);
+  return parts.join(" · ");
+}
+
+// banner buttons section
+// if to be seen or not !!
+function setNoticeBusy(busy) {
+  $("notice").querySelectorAll("button").forEach(b => b.disabled = busy);
+}
+
+// Runs one API call for the banner, then redraws from the reply
+async function noticeRequest(action, data, doneMessage) {
+  setNoticeBusy(true);
+  try {
+    const reply = await apiPost(action, data);
+    applyReply(reply);
+    if (doneMessage) showStatus("loaded", doneMessage);
+    render();
+  } catch (err) {
+    showStatus("error", err.message);
+    setNoticeBusy(false);
+  }
+}
+
+$("notice").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn || btn.disabled) return;
+
+  // View: jump to the event day
+  if (btn.dataset.view) {
+    const ev = events.find(x => x.id === btn.dataset.view);
+    if (!ev) return;
+    selectedKey = ev.date;
+    const d = fromKey(ev.date);
+    viewMonth = new Date(d.getFullYear(), d.getMonth(), 1);
+    render();
+    $("dayLabel").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+
+  // Undo: delete straight away
+  if (btn.dataset.undo) {
+    const ev = events.find(x => x.id === btn.dataset.undo);
+    const title = ev ? ev.title : "event";
+    noticeRequest("delete", { id: btn.dataset.undo }, "Removed: " + title);
+    return;
+  }
+
+  // Dismiss : mark every new email event as seen
+  if (btn.dataset.dismissNotice) {
+    const ids = events.filter(x => x.source === "email" && !x.seen).map(x => x.id);
+    noticeRequest("seen", { ids: ids });
+    return;
+  }
+
+  // Add manually : open the form with the emails subject as the title
+  if (btn.dataset.addLog) {
+    const entry = emailLog.find(l => l.emailId === btn.dataset.addLog);
+    openForm(null);
+    if (entry) $("fTitle").value = entry.subject;
+    return;
+  }
+
+  // Dismiss : hide this one warning
+  if (btn.dataset.dismissLog) {
+    noticeRequest("dismissLog", { ids: [btn.dataset.dismissLog] });
+  }
+});
+
+
+
+
 function renderLegend() {
   $("legend").innerHTML = Object.entries(CATEGORIES)
     .map(([k, v]) => `<span class="cat-${k}"><i></i>${v}</span>`).join("");
@@ -179,7 +302,7 @@ $("form").addEventListener("submit", async e => {
     const reply = editingId
       ? await apiPost("edit", { id: editingId, changes: data })
       : await apiPost("add", { event: data });
-    events = reply.events;
+    applyReply(data);
     selectedKey = data.date;
     const d = fromKey(data.date);
     viewMonth = new Date(d.getFullYear(), d.getMonth(), 1);
@@ -208,7 +331,7 @@ $("deleteBtn").addEventListener("click", async () => {
   setBusy(true);
   try {
     const reply = await apiPost("delete", { id: editingId });
-    events = reply.events;
+    applyReply(data);
     closeForm();
     render();
   } catch (err) {
@@ -350,18 +473,28 @@ function nowText() {
   return new Date().toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }).toLowerCase();
 }
 
+let loading = false;   // true while a load is on its way
+
 async function loadFromServer() {
+  if (loading) return;            // already loading → don't start a second one
+  loading = true;
   showStatus("loading", "Loading your timetable…");
   try {
     const data = await apiGet();
-    events = data.events;
-    showStatus("loaded", "Synced at " + nowText());
+    applyReply(data);
   } catch (err) {
     showStatus("error", err.message);
+  } finally {
+    loading = false;              // always reset, even after an error
   }
   render();
 }
 
+function applyReply(data) {
+  events = data.events || [];
+  emailLog = data.emailLog || [];
+  showStatus("loaded", "Synced at " + nowText());
+}
 
 // ===== 9. Start =====
 renderLegend();
@@ -372,3 +505,24 @@ if (settings === null) {
 else{
     loadFromServer();
 }
+
+
+// 10. Check for new events automatically 
+const REFRESH_EVERY = 2 * 60 * 1000; 
+
+// Only refresh when it's safe and useful
+function canAutoRefresh() {
+  const pageVisible = document.visibilityState === "visible";
+  const formOpen = !$("overlay").hidden;
+  const settingsOpen = !$("settingsOverlay").hidden;
+  return pageVisible && !formOpen && !settingsOpen && settings !== null;
+}
+
+setInterval(() => {
+  if (canAutoRefresh()) loadFromServer();
+}, REFRESH_EVERY);
+
+// When you come back to the tab, check straight away
+document.addEventListener("visibilitychange", () => {
+  if (canAutoRefresh()) loadFromServer();
+});
